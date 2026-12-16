@@ -9,8 +9,11 @@ No Docker, Python, or Git is required on the Windows PC you use to download the 
 ## One-Command Download (Windows 10 / 11)
 
 1. Plug in your external hard drive.
-2. Press **Start**, type **PowerShell**, and open **Windows PowerShell**.
-3. Copy and paste this single command and press **Enter**:
+2. **Open Windows PowerShell** (pick whichever method is easiest):
+   - **Easiest (Keyboard):** Press **`Win + R`** on your keyboard (hold the Windows key and tap `R`), type `powershell`, and press **Enter**.
+   - **Or via Start Menu:** Click the **Start** button (Windows icon at the bottom), type **`PowerShell`**, and click **Windows PowerShell**.
+   - **Or via Desktop/Folder:** Hold **`Shift`** + right-click any empty space on your Desktop, then click **Open PowerShell window here** (or **Open in Terminal** on Windows 11).
+3. Copy and paste this single command into the PowerShell window (right-click inside the window to paste) and press **Enter**:
 
 ```powershell
 irm https://raw.githubusercontent.com/etreby/project-nomad-offline/main/download.ps1 | iex
