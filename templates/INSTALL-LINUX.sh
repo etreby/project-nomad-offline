@@ -77,7 +77,7 @@ echo ""
 read -rp "Install folder [$DEFAULT_DIR]: " NOMAD_DIR
 NOMAD_DIR="${NOMAD_DIR:-$DEFAULT_DIR}"
 
-mkdir -p "${NOMAD_DIR}/storage/logs" "${NOMAD_DIR}/storage/zim" "${NOMAD_DIR}/mysql" "${NOMAD_DIR}/redis"
+mkdir -p "${NOMAD_DIR}/storage/logs" "${NOMAD_DIR}/storage/zim" "${NOMAD_DIR}/storage/maps" "${NOMAD_DIR}/mysql" "${NOMAD_DIR}/redis"
 touch "${NOMAD_DIR}/storage/logs/admin.log"
 
 # 3. Load offline Docker images
@@ -126,8 +126,12 @@ else
 fi
 
 if ls "${BUNDLE_DIR}/content/zim/"*.zim &>/dev/null; then
-  echo "  Copying starter offline Wikipedia library..."
+  echo "  Copying offline ZIM libraries..."
   cp -n "${BUNDLE_DIR}/content/zim/"*.zim "${NOMAD_DIR}/storage/zim/" 2>/dev/null || cp "${BUNDLE_DIR}/content/zim/"*.zim "${NOMAD_DIR}/storage/zim/"
+fi
+if ls "${BUNDLE_DIR}/content/maps/"*.pmtiles &>/dev/null; then
+  echo "  Copying offline maps..."
+  cp -n "${BUNDLE_DIR}/content/maps/"*.pmtiles "${NOMAD_DIR}/storage/maps/" 2>/dev/null || cp "${BUNDLE_DIR}/content/maps/"*.pmtiles "${NOMAD_DIR}/storage/maps/"
 fi
 
 cat > "${NOMAD_DIR}/start_nomad.sh" <<EOF

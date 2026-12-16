@@ -1,6 +1,7 @@
 #Requires -Version 5.1
 <#
-  Project NOMAD - One-Command Offline Drive Downloader (Windows)
+  Project NOMAD - One-Command Full Offline External Drive Downloader (Windows)
+  Downloads ALL operating systems, ALL apps, and ALL offline resources.
   Run with:
     irm https://raw.githubusercontent.com/etreby/project-nomad-offline/main/download.ps1 | iex
 #>
@@ -10,7 +11,8 @@ $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $REPO_RAW = "https://raw.githubusercontent.com/etreby/project-nomad-offline/main"
-$ZIM_URL = "https://raw.githubusercontent.com/Crosstalk-Solutions/project-nomad/main/install/wikipedia_en_100_mini_2026-01.zim"
+$NOMAD_RAW = "https://raw.githubusercontent.com/Crosstalk-Solutions/project-nomad/main"
+$ZIM_URL = "$NOMAD_RAW/install/wikipedia_en_100_mini_2026-01.zim"
 $CRANE_URL = "https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Windows_x86_64.tar.gz"
 
 $CORE_IMAGES = @(
@@ -22,16 +24,13 @@ $CORE_IMAGES = @(
     "redis:7-alpine"
 )
 
-$ESSENTIAL_IMAGES = @(
+$ALL_APP_IMAGES = @(
     "ghcr.io/kiwix/kiwix-serve:3.8.1",
     "qdrant/qdrant:v1.16",
     "ollama/ollama:0.33.3",
     "ghcr.io/gchq/cyberchef:10.24.0",
     "dullage/flatnotes:v5.5.4",
-    "learningequality/kolibri:0.19.4"
-)
-
-$EXTRA_IMAGES = @(
+    "learningequality/kolibri:0.19.4",
     "ghcr.io/stirling-tools/s-pdf:2.13.1",
     "filebrowser/filebrowser:v2",
     "linuxserver/calibre-web:0.6.26-ls386",
@@ -49,9 +48,13 @@ function Write-Banner {
     Clear-Host
     Write-Host ""
     Write-Host "========================================================================" -ForegroundColor Cyan
-    Write-Host "          PROJECT NOMAD - EXTERNAL DRIVE OFFLINE DOWNLOADER" -ForegroundColor Cyan
-    Write-Host "              Knowledge That Never Goes Offline" -ForegroundColor Gray
+    Write-Host "       PROJECT NOMAD - FULL OFFLINE EXTERNAL DRIVE DOWNLOADER" -ForegroundColor Cyan
+    Write-Host "     All OSes (Win/Mac/Linux) + All 23 Containers + All Resources" -ForegroundColor Gray
     Write-Host "========================================================================" -ForegroundColor Cyan
+    Write-Host ""
+    Write-Host "NOTE: Downloading ALL apps, OS installers, ZIMs, and Maps requires" -ForegroundColor Yellow
+    Write-Host "      significant free space (500+ GB recommended) and time." -ForegroundColor Yellow
+    Write-Host "      If interrupted, just run the same command again to resume." -ForegroundColor Yellow
     Write-Host ""
 }
 
@@ -71,7 +74,7 @@ function Select-SaveFolder {
     try {
         Add-Type -AssemblyName System.Windows.Forms | Out-Null
         $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-        $dialog.Description = "Select your External Hard Drive (or folder) to save the Project NOMAD Offline Installer"
+        $dialog.Description = "Select your External Hard Drive (or folder) to save the FULL Project NOMAD Offline Installer"
         $dialog.ShowNewFolderButton = $true
         Write-Host "A folder picker window has opened. Please select your external drive..." -ForegroundColor Green
         if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
@@ -101,12 +104,19 @@ function Get-FileIfMissing($Url, $Dest) {
     if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
     if ((Test-Path $Dest) -and ((Get-Item $Dest).Length -gt 0)) {
         Write-Host "  [skip] $(Split-Path -Leaf $Dest) already exists" -ForegroundColor DarkGray
-        return
+        return $true
     }
     Write-Host "  [download] $(Split-Path -Leaf $Dest)" -ForegroundColor Gray
     $tmp = "$Dest.part"
-    Invoke-WebRequest -Uri $Url -OutFile $tmp -UseBasicParsing
-    Move-Item -Force $tmp $Dest
+    try {
+        Invoke-WebRequest -Uri $Url -OutFile $tmp -UseBasicParsing
+        Move-Item -Force $tmp $Dest
+        return $true
+    } catch {
+        Write-Host "  [warn] Failed to download $Url : $($_.Exception.Message)" -ForegroundColor Yellow
+        if (Test-Path $tmp) { Remove-Item -Force $tmp }
+        return $false
+    }
 }
 
 function Expand-FileFromTarGz($TarGzPath, $TargetFileName, $OutFilePath) {
@@ -197,30 +207,26 @@ function Save-DockerImage($CraneExe, $Image, $Arch, $DestTar) {
     return $true
 }
 
+function Get-UrlsFromCollection($CollectionName) {
+    $url = "$NOMAD_RAW/collections/$CollectionName"
+    try {
+        $text = (Invoke-WebRequest -Uri $url -UseBasicParsing).Content
+        $matches = [regex]::Matches($text, 'https?://[^\s"<>\\]+')
+        return ($matches | ForEach-Object { $_.Value } | Select-Object -Unique)
+    } catch {
+        Write-Host "  [warn] Could not fetch $CollectionName" -ForegroundColor Yellow
+        return @()
+    }
+}
+
 Write-Banner
 $DestRoot = Select-SaveFolder
 Write-Host ""
-Write-Host "Saving offline installer to: $DestRoot" -ForegroundColor Green
-Write-Host ""
-
-Write-Host "Choose which apps to include:" -ForegroundColor Yellow
-Write-Host "  1) Essential (Recommended) - Command Center + Wikipedia (Kiwix), AI (Ollama + Qdrant), Khan Academy (Kolibri), CyberChef, FlatNotes"
-Write-Host "  2) Core Only               - Command Center management UI only (smallest download)"
-Write-Host "  3) Full Supply Depot       - Everything in Essential + all 11 extra apps (Jellyfin, Calibre-Web, Stirling-PDF, Vaultwarden, etc.)"
-$profileChoice = Read-Host "Enter 1, 2, or 3 [1]"
-if ([string]::IsNullOrWhiteSpace($profileChoice)) { $profileChoice = "1" }
-
-Write-Host ""
-Write-Host "Choose target computers:" -ForegroundColor Yellow
-Write-Host "  1) Windows PC (Recommended / Fastest)"
-Write-Host "  2) All Computers (Windows + macOS Apple Silicon/Intel + Linux Ubuntu/Debian)"
-$osChoice = Read-Host "Enter 1 or 2 [1]"
-if ([string]::IsNullOrWhiteSpace($osChoice)) { $osChoice = "1" }
-
+Write-Host "Saving FULL offline bundle to: $DestRoot" -ForegroundColor Green
 New-Item -ItemType Directory -Force -Path $DestRoot | Out-Null
 
-# 1. Download templates
-Write-Host "`n[1/4] Downloading installer scripts and offline guide..." -ForegroundColor Yellow
+# 1. Templates
+Write-Host "`n[1/5] Downloading installer scripts and offline guide (Windows, macOS, Linux)..." -ForegroundColor Yellow
 $templateFiles = @(
     "START-HERE.html",
     "README.txt",
@@ -237,64 +243,72 @@ $templateFiles = @(
     "compose/compose.linux.yml"
 )
 foreach ($tf in $templateFiles) {
-    Get-FileIfMissing "$REPO_RAW/templates/$tf" (Join-Path $DestRoot ($tf -replace '/', '\'))
+    Get-FileIfMissing "$REPO_RAW/templates/$tf" (Join-Path $DestRoot ($tf -replace '/', '\')) | Out-Null
 }
 
-# 2. Download starter Wikipedia ZIM
-Write-Host "`n[2/4] Downloading starter offline Wikipedia library..." -ForegroundColor Yellow
-Get-FileIfMissing $ZIM_URL (Join-Path $DestRoot "content\zim\wikipedia_en_100_mini_2026-01.zim")
+# 2. All Offline Docker Installers (Windows, macOS, Linux)
+Write-Host "`n[2/5] Downloading offline Docker installers for ALL operating systems..." -ForegroundColor Yellow
+Get-FileIfMissing "https://desktop.docker.com/win/main/amd64/Docker%20Desktop%20Installer.exe" (Join-Path $DestRoot "installers\windows\DockerDesktopInstaller.exe") | Out-Null
+Get-FileIfMissing "https://desktop.docker.com/mac/main/arm64/Docker.dmg" (Join-Path $DestRoot "installers\macos\Docker-arm64.dmg") | Out-Null
+Get-FileIfMissing "https://desktop.docker.com/mac/main/amd64/Docker.dmg" (Join-Path $DestRoot "installers\macos\Docker-amd64.dmg") | Out-Null
 
-# 3. Download offline Docker installers
-Write-Host "`n[3/4] Downloading offline Docker Desktop installer(s)..." -ForegroundColor Yellow
-Get-FileIfMissing "https://desktop.docker.com/win/main/amd64/Docker%20Desktop%20Installer.exe" (Join-Path $DestRoot "installers\windows\DockerDesktopInstaller.exe")
-
-$arches = @("amd64")
-if ($osChoice -eq "2") {
-    $arches = @("amd64", "arm64")
-    Get-FileIfMissing "https://desktop.docker.com/mac/main/arm64/Docker.dmg" (Join-Path $DestRoot "installers\macos\Docker-arm64.dmg")
-    Get-FileIfMissing "https://desktop.docker.com/mac/main/amd64/Docker.dmg" (Join-Path $DestRoot "installers\macos\Docker-amd64.dmg")
-    foreach ($arch in $arches) {
-        $poolUrl = "https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/$arch/"
-        try {
-            $html = (Invoke-WebRequest -Uri $poolUrl -UseBasicParsing).Content
-            $hrefs = [regex]::Matches($html, 'href="([^"]+\.deb)"') | ForEach-Object { $_.Groups[1].Value }
-            foreach ($prefix in @("containerd.io_", "docker-ce-cli_", "docker-ce_", "docker-buildx-plugin_", "docker-compose-plugin_")) {
-                $latest = $hrefs | Where-Object { $_ -like "$prefix*" } | Sort-Object | Select-Object -Last 1
-                if ($latest) {
-                    Get-FileIfMissing ($poolUrl + $latest) (Join-Path $DestRoot "installers\linux\debs\$arch\$latest")
-                }
+$arches = @("amd64", "arm64")
+foreach ($arch in $arches) {
+    $poolUrl = "https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/$arch/"
+    try {
+        $html = (Invoke-WebRequest -Uri $poolUrl -UseBasicParsing).Content
+        $hrefs = [regex]::Matches($html, 'href="([^"]+\.deb)"') | ForEach-Object { $_.Groups[1].Value }
+        foreach ($prefix in @("containerd.io_", "docker-ce-cli_", "docker-ce_", "docker-buildx-plugin_", "docker-compose-plugin_")) {
+            $latest = $hrefs | Where-Object { $_ -like "$prefix*" } | Sort-Object | Select-Object -Last 1
+            if ($latest) {
+                Get-FileIfMissing ($poolUrl + $latest) (Join-Path $DestRoot "installers\linux\debs\$arch\$latest") | Out-Null
             }
-        } catch {
-            Write-Host "  [warn] Could not fetch Linux .deb index for $arch" -ForegroundColor Yellow
         }
+    } catch {
+        Write-Host "  [warn] Could not fetch Linux .deb index for $arch" -ForegroundColor Yellow
     }
 }
 
-# 4. Pull & save Docker images
-Write-Host "`n[4/4] Downloading offline software images (this may take a while)..." -ForegroundColor Yellow
+# 3. All Docker Images (Core + All 17 Supply Depot Apps, amd64 + arm64)
+Write-Host "`n[3/5] Downloading ALL Docker container images (amd64 + arm64)..." -ForegroundColor Yellow
 $craneExe = Get-CraneExe
-
-$appImages = @()
-if ($profileChoice -eq "1" -or $profileChoice -eq "3") { $appImages += $ESSENTIAL_IMAGES }
-if ($profileChoice -eq "3") { $appImages += $EXTRA_IMAGES }
-
 foreach ($arch in $arches) {
     foreach ($img in $CORE_IMAGES) {
         $safe = ($img -replace '[^a-zA-Z0-9._-]+', '_') + ".tar"
         Save-DockerImage $craneExe $img $arch (Join-Path $DestRoot "images\$arch\core\$safe") | Out-Null
     }
-    foreach ($img in $appImages) {
+    foreach ($img in $ALL_APP_IMAGES) {
         $safe = ($img -replace '[^a-zA-Z0-9._-]+', '_') + ".tar"
         Save-DockerImage $craneExe $img $arch (Join-Path $DestRoot "images\$arch\apps\$safe") | Out-Null
     }
 }
 
+# 4. All ZIM Knowledge Libraries (Starter + Wikipedia + Kiwix Categories)
+Write-Host "`n[4/5] Downloading ALL offline ZIM libraries (Wikipedia, Medicine, Survival, Education)..." -ForegroundColor Yellow
+Get-FileIfMissing $ZIM_URL (Join-Path $DestRoot "content\zim\wikipedia_en_100_mini_2026-01.zim") | Out-Null
+$zimUrls = @()
+$zimUrls += Get-UrlsFromCollection "wikipedia.json"
+$zimUrls += Get-UrlsFromCollection "kiwix-categories.json"
+$zimUrls = $zimUrls | Where-Object { $_ -match '\.zim$' } | Select-Object -Unique
+foreach ($zu in $zimUrls) {
+    $fname = [System.IO.Path]::GetFileName(($zu -split '\?')[0])
+    Get-FileIfMissing $zu (Join-Path $DestRoot "content\zim\$fname") | Out-Null
+}
+
+# 5. All Offline Maps (.pmtiles)
+Write-Host "`n[5/5] Downloading ALL offline ProtoMaps (.pmtiles)..." -ForegroundColor Yellow
+$mapUrls = (Get-UrlsFromCollection "maps.json") | Where-Object { $_ -match '\.pmtiles$' } | Select-Object -Unique
+foreach ($mu in $mapUrls) {
+    $fname = [System.IO.Path]::GetFileName(($mu -split '\?')[0])
+    Get-FileIfMissing $mu (Join-Path $DestRoot "content\maps\$fname") | Out-Null
+}
+
 Write-Host ""
 Write-Host "========================================================================" -ForegroundColor Green
-Write-Host "  DOWNLOAD COMPLETE!" -ForegroundColor Green
+Write-Host "  FULL DOWNLOAD COMPLETE!" -ForegroundColor Green
 Write-Host "  Saved to: $DestRoot" -ForegroundColor Green
-Write-Host "  On the offline computer, open START-HERE.html or double-click" -ForegroundColor Green
-Write-Host "  INSTALL-WINDOWS.bat (or INSTALL-MAC.command / INSTALL-LINUX.sh)." -ForegroundColor Green
+Write-Host "  On any offline computer, open START-HERE.html or double-click" -ForegroundColor Green
+Write-Host "  INSTALL-WINDOWS.bat / INSTALL-MAC.command / INSTALL-LINUX.sh." -ForegroundColor Green
 Write-Host "========================================================================" -ForegroundColor Green
 Write-Host ""
 Start-Process (Join-Path $DestRoot "START-HERE.html")

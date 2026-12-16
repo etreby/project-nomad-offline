@@ -21,9 +21,10 @@ irm https://raw.githubusercontent.com/etreby/project-nomad-offline/main/download
 
 It will:
 - **Ask you where to save** (opens a folder picker showing your external drives).
-- Let you choose **Essential** (Command Center + Wikipedia/Kiwix, AI/Ollama + Qdrant, Khan Academy/Kolibri, CyberChef, FlatNotes), **Core Only**, or **Full Supply Depot** (all 17 apps).
-- Let you choose **Windows only** or **All Computers** (Windows + macOS + Linux).
-- Download the offline Docker installer(s), all container images, starter offline Wikipedia, and double-click installers onto your drive.
+- Automatically download **ALL operating system installers** (Windows, macOS Apple Silicon & Intel, Linux Ubuntu/Debian `.deb`s).
+- Automatically download **ALL 23 Docker container images** for both `amd64` and `arm64` (Command Center + all 17 Supply Depot apps: Kiwix, Ollama, Qdrant, Kolibri, CyberChef, FlatNotes, Jellyfin, Calibre-Web, Stirling-PDF, Vaultwarden, and more).
+- Automatically download **ALL offline resources** (all Wikipedia & Kiwix category `.zim` libraries + all offline ProtoMaps `.pmtiles`).
+- Resume cleanly if interrupted (just run the same command again and pick the same folder).
 
 ### One-Command Download (Linux / macOS)
 

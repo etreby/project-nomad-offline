@@ -83,6 +83,7 @@ if "%INSTALL_DIR%"=="" set "INSTALL_DIR=%DEFAULT_DIR%"
 if not exist "%INSTALL_DIR%" mkdir "%INSTALL_DIR%"
 if not exist "%INSTALL_DIR%\storage\logs" mkdir "%INSTALL_DIR%\storage\logs"
 if not exist "%INSTALL_DIR%\storage\zim" mkdir "%INSTALL_DIR%\storage\zim"
+if not exist "%INSTALL_DIR%\storage\maps" mkdir "%INSTALL_DIR%\storage\maps"
 if not exist "%INSTALL_DIR%\mysql" mkdir "%INSTALL_DIR%\mysql"
 if not exist "%INSTALL_DIR%\redis" mkdir "%INSTALL_DIR%\redis"
 
@@ -129,8 +130,12 @@ if not exist "%INSTALL_DIR%\compose.yml" (
 )
 
 if exist "%BUNDLE_DIR%content\zim\*.zim" (
-    echo   Copying starter offline Wikipedia library...
+    echo   Copying offline ZIM libraries...
     xcopy /Y /D "%BUNDLE_DIR%content\zim\*.zim" "%INSTALL_DIR%\storage\zim\" >nul
+)
+if exist "%BUNDLE_DIR%content\maps\*.pmtiles" (
+    echo   Copying offline maps...
+    xcopy /Y /D "%BUNDLE_DIR%content\maps\*.pmtiles" "%INSTALL_DIR%\storage\maps\" >nul
 )
 
 echo %INSTALL_DIR%> "%USERPROFILE%\.nomad_install_dir"

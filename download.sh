@@ -2,7 +2,8 @@
 set -euo pipefail
 
 REPO_RAW="https://raw.githubusercontent.com/etreby/project-nomad-offline/main"
-ZIM_URL="https://raw.githubusercontent.com/Crosstalk-Solutions/project-nomad/main/install/wikipedia_en_100_mini_2026-01.zim"
+NOMAD_RAW="https://raw.githubusercontent.com/Crosstalk-Solutions/project-nomad/main"
+ZIM_URL="${NOMAD_RAW}/install/wikipedia_en_100_mini_2026-01.zim"
 CRANE_VER="v0.22.1"
 
 CORE_IMAGES=(
@@ -14,16 +15,13 @@ CORE_IMAGES=(
   "redis:7-alpine"
 )
 
-ESSENTIAL_IMAGES=(
+ALL_APP_IMAGES=(
   "ghcr.io/kiwix/kiwix-serve:3.8.1"
   "qdrant/qdrant:v1.16"
   "ollama/ollama:0.33.3"
   "ghcr.io/gchq/cyberchef:10.24.0"
   "dullage/flatnotes:v5.5.4"
   "learningequality/kolibri:0.19.4"
-)
-
-EXTRA_IMAGES=(
   "ghcr.io/stirling-tools/s-pdf:2.13.1"
   "filebrowser/filebrowser:v2"
   "linuxserver/calibre-web:0.6.26-ls386"
@@ -47,14 +45,31 @@ fetch_url() {
   echo "  [download] $(basename "$dest")"
   local tmp="${dest}.part"
   if command -v curl &>/dev/null; then
-    curl -fsSL "$url" -o "$tmp"
+    if ! curl -fsSL "$url" -o "$tmp"; then
+      echo "  [warn] Failed to download $url" >&2
+      rm -f "$tmp"
+      return 1
+    fi
   elif command -v wget &>/dev/null; then
-    wget -qO "$tmp" "$url"
+    if ! wget -qO "$tmp" "$url"; then
+      echo "  [warn] Failed to download $url" >&2
+      rm -f "$tmp"
+      return 1
+    fi
   else
     echo "[ERROR] Neither curl nor wget is installed." >&2
     exit 1
   fi
   mv "$tmp" "$dest"
+}
+
+fetch_text() {
+  local url="$1"
+  if command -v curl &>/dev/null; then
+    curl -fsSL "$url" 2>/dev/null || true
+  elif command -v wget &>/dev/null; then
+    wget -qO- "$url" 2>/dev/null || true
+  fi
 }
 
 get_crane() {
@@ -106,8 +121,13 @@ save_image() {
 
 echo ""
 echo "========================================================================"
-echo "          PROJECT NOMAD - EXTERNAL DRIVE OFFLINE DOWNLOADER"
+echo "       PROJECT NOMAD - FULL OFFLINE EXTERNAL DRIVE DOWNLOADER"
+echo "     All OSes (Win/Mac/Linux) + All 23 Containers + All Resources"
 echo "========================================================================"
+echo ""
+echo "NOTE: Downloading ALL apps, OS installers, ZIMs, and Maps requires"
+echo "      significant free space (500+ GB recommended) and time."
+echo "      If interrupted, just run the same command again to resume."
 echo ""
 
 read -rp "Where should the offline installer be saved? (e.g. /media/$USER/MyDrive): " DEST_DIR
@@ -119,105 +139,77 @@ DEST_DIR="${DEST_DIR%/}"
 if [[ "$(basename "$DEST_DIR")" != "NOMAD-OFFLINE" ]]; then
   DEST_DIR="${DEST_DIR}/NOMAD-OFFLINE"
 fi
-
-echo ""
-echo "Choose which apps to include:"
-echo "  1) Essential (Recommended: Command Center + Kiwix, Ollama, Qdrant, Kolibri, CyberChef, FlatNotes)"
-echo "  2) Core Only (Command Center management UI only)"
-echo "  3) Full Supply Depot (All 17 apps)"
-read -rp "Enter 1, 2, or 3 [1]: " PROF_NUM
-
-echo ""
-echo "Choose target computers:"
-echo "  1) All Computers (Windows + macOS Apple Silicon/Intel + Linux Ubuntu/Debian)"
-echo "  2) Current OS/Arch only"
-read -rp "Enter 1 or 2 [1]: " OS_CHOICE
-
 mkdir -p "$DEST_DIR"
 
 echo ""
-echo "[1/4] Downloading installer scripts and offline guide..."
+echo "[1/5] Downloading installer scripts and offline guide (Windows, macOS, Linux)..."
 for f in START-HERE.html README.txt \
          INSTALL-WINDOWS.bat START-NOMAD-WINDOWS.bat STOP-NOMAD-WINDOWS.bat \
          INSTALL-MAC.command START-NOMAD-MAC.command STOP-NOMAD-MAC.command \
          INSTALL-LINUX.sh START-NOMAD-LINUX.sh STOP-NOMAD-LINUX.sh \
          compose/compose.desktop.yml compose/compose.linux.yml; do
-  fetch_url "${REPO_RAW}/templates/${f}" "${DEST_DIR}/${f}"
+  fetch_url "${REPO_RAW}/templates/${f}" "${DEST_DIR}/${f}" || true
   case "$f" in
-    *.sh|*.command) chmod +x "${DEST_DIR}/${f}" ;;
+    *.sh|*.command) chmod +x "${DEST_DIR}/${f}" 2>/dev/null || true ;;
   esac
 done
 
 echo ""
-echo "[2/4] Downloading starter offline Wikipedia library..."
-fetch_url "$ZIM_URL" "${DEST_DIR}/content/zim/wikipedia_en_100_mini_2026-01.zim"
+echo "[2/5] Downloading offline Docker installers for ALL operating systems..."
+ARCHES=("amd64" "arm64")
+fetch_url "https://desktop.docker.com/win/main/amd64/Docker%20Desktop%20Installer.exe" "${DEST_DIR}/installers/windows/DockerDesktopInstaller.exe" || true
+fetch_url "https://desktop.docker.com/mac/main/arm64/Docker.dmg" "${DEST_DIR}/installers/macos/Docker-arm64.dmg" || true
+fetch_url "https://desktop.docker.com/mac/main/amd64/Docker.dmg" "${DEST_DIR}/installers/macos/Docker-amd64.dmg" || true
 
-echo ""
-echo "[3/4] Downloading offline Docker installers..."
-if [[ "${OS_CHOICE:-1}" == "1" ]]; then
-  ARCHES=("amd64" "arm64")
-  fetch_url "https://desktop.docker.com/win/main/amd64/Docker%20Desktop%20Installer.exe" "${DEST_DIR}/installers/windows/DockerDesktopInstaller.exe"
-  fetch_url "https://desktop.docker.com/mac/main/arm64/Docker.dmg" "${DEST_DIR}/installers/macos/Docker-arm64.dmg"
-  fetch_url "https://desktop.docker.com/mac/main/amd64/Docker.dmg" "${DEST_DIR}/installers/macos/Docker-amd64.dmg"
-  for arch in "${ARCHES[@]}"; do
-    pool_url="https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/${arch}/"
-    html="$(curl -fsSL "$pool_url" 2>/dev/null || wget -qO- "$pool_url" 2>/dev/null || true)"
-    for prefix in containerd.io_ docker-ce-cli_ docker-ce_ docker-buildx-plugin_ docker-compose-plugin_; do
-      latest="$(printf '%s\n' "$html" | grep -oE "href=\"${prefix}[^\"]+\.deb\"" | sed 's/^href="//;s/"$//' | sort | tail -n1 || true)"
-      if [[ -n "$latest" ]]; then
-        fetch_url "${pool_url}${latest}" "${DEST_DIR}/installers/linux/debs/${arch}/${latest}"
-      fi
-    done
+for arch in "${ARCHES[@]}"; do
+  pool_url="https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/${arch}/"
+  html="$(fetch_text "$pool_url")"
+  for prefix in containerd.io_ docker-ce-cli_ docker-ce_ docker-buildx-plugin_ docker-compose-plugin_; do
+    latest="$(printf '%s\n' "$html" | grep -oE "href=\"${prefix}[^\"]+\.deb\"" | sed 's/^href="//;s/"$//' | sort | tail -n1 || true)"
+    if [[ -n "$latest" ]]; then
+      fetch_url "${pool_url}${latest}" "${DEST_DIR}/installers/linux/debs/${arch}/${latest}" || true
+    fi
   done
-else
-  case "$(uname -m)" in
-    arm64|aarch64) ARCHES=("arm64") ;;
-    *) ARCHES=("amd64") ;;
-  esac
-  if [[ "$(uname -s)" == "Darwin" ]]; then
-    fetch_url "https://desktop.docker.com/mac/main/${ARCHES[0]}/Docker.dmg" "${DEST_DIR}/installers/macos/Docker-${ARCHES[0]}.dmg"
-  else
-    pool_url="https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/${ARCHES[0]}/"
-    html="$(curl -fsSL "$pool_url" 2>/dev/null || wget -qO- "$pool_url" 2>/dev/null || true)"
-    for prefix in containerd.io_ docker-ce-cli_ docker-ce_ docker-buildx-plugin_ docker-compose-plugin_; do
-      latest="$(printf '%s\n' "$html" | grep -oE "href=\"${prefix}[^\"]+\.deb\"" | sed 's/^href="//;s/"$//' | sort | tail -n1 || true)"
-      if [[ -n "$latest" ]]; then
-        fetch_url "${pool_url}${latest}" "${DEST_DIR}/installers/linux/debs/${ARCHES[0]}/${latest}"
-      fi
-    done
-  fi
-fi
+done
 
 echo ""
-echo "[4/4] Downloading offline software images..."
+echo "[3/5] Downloading ALL Docker container images (amd64 + arm64)..."
 CRANE_BIN="$(get_crane)"
-
-IMAGES=("${CORE_IMAGES[@]}")
-if [[ "${PROF_NUM:-1}" == "1" || "${PROF_NUM:-1}" == "3" ]]; then
-  IMAGES+=("${ESSENTIAL_IMAGES[@]}")
-fi
-if [[ "${PROF_NUM:-1}" == "3" ]]; then
-  IMAGES+=("${EXTRA_IMAGES[@]}")
-fi
-
 for arch in "${ARCHES[@]}"; do
   for img in "${CORE_IMAGES[@]}"; do
     safe="$(printf '%s' "$img" | tr -c 'a-zA-Z0-9._-' '_').tar"
     save_image "$CRANE_BIN" "$img" "$arch" "${DEST_DIR}/images/${arch}/core/${safe}"
   done
-  for img in "${IMAGES[@]}"; do
-    # skip core images already saved above
-    is_core=0
-    for c in "${CORE_IMAGES[@]}"; do [[ "$c" == "$img" ]] && is_core=1 && break; done
-    [[ "$is_core" -eq 1 ]] && continue
+  for img in "${ALL_APP_IMAGES[@]}"; do
     safe="$(printf '%s' "$img" | tr -c 'a-zA-Z0-9._-' '_').tar"
     save_image "$CRANE_BIN" "$img" "$arch" "${DEST_DIR}/images/${arch}/apps/${safe}"
   done
 done
 
 echo ""
+echo "[4/5] Downloading ALL offline ZIM libraries (Wikipedia, Medicine, Survival, Education)..."
+fetch_url "$ZIM_URL" "${DEST_DIR}/content/zim/wikipedia_en_100_mini_2026-01.zim" || true
+for col in wikipedia.json kiwix-categories.json; do
+  col_txt="$(fetch_text "${NOMAD_RAW}/collections/${col}")"
+  while IFS= read -r zu; do
+    [[ -z "$zu" ]] && continue
+    fname="$(basename "${zu%%\?*}")"
+    fetch_url "$zu" "${DEST_DIR}/content/zim/${fname}" || true
+  done < <(printf '%s\n' "$col_txt" | grep -oE 'https?://[^"[:space:]<>\\]+\.zim' | sort -u || true)
+done
+
+echo ""
+echo "[5/5] Downloading ALL offline ProtoMaps (.pmtiles)..."
+maps_txt="$(fetch_text "${NOMAD_RAW}/collections/maps.json")"
+while IFS= read -r mu; do
+  [[ -z "$mu" ]] && continue
+  fname="$(basename "${mu%%\?*}")"
+  fetch_url "$mu" "${DEST_DIR}/content/maps/${fname}" || true
+done < <(printf '%s\n' "$maps_txt" | grep -oE 'https?://[^"[:space:]<>\\]+\.pmtiles' | sort -u || true)
+
+echo ""
 echo "========================================================================"
-echo "  DOWNLOAD COMPLETE!"
+echo "  FULL DOWNLOAD COMPLETE!"
 echo "  Saved to: ${DEST_DIR}"
-echo "  Open ${DEST_DIR}/START-HERE.html on the offline computer."
+echo "  Open ${DEST_DIR}/START-HERE.html on any offline computer."
 echo "========================================================================"

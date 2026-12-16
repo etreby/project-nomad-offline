@@ -78,7 +78,7 @@ echo "Where should Project NOMAD store its files and knowledge library?"
 read -rp "Install folder [$DEFAULT_DIR]: " INSTALL_DIR
 INSTALL_DIR="${INSTALL_DIR:-$DEFAULT_DIR}"
 
-mkdir -p "${INSTALL_DIR}/storage/logs" "${INSTALL_DIR}/storage/zim" "${INSTALL_DIR}/mysql" "${INSTALL_DIR}/redis"
+mkdir -p "${INSTALL_DIR}/storage/logs" "${INSTALL_DIR}/storage/zim" "${INSTALL_DIR}/storage/maps" "${INSTALL_DIR}/mysql" "${INSTALL_DIR}/redis"
 
 # 4. Load offline Docker images
 echo ""
@@ -125,8 +125,12 @@ else
 fi
 
 if ls "${BUNDLE_DIR}/content/zim/"*.zim &>/dev/null; then
-  echo "  Copying starter offline Wikipedia library..."
+  echo "  Copying offline ZIM libraries..."
   cp -n "${BUNDLE_DIR}/content/zim/"*.zim "${INSTALL_DIR}/storage/zim/" 2>/dev/null || cp "${BUNDLE_DIR}/content/zim/"*.zim "${INSTALL_DIR}/storage/zim/"
+fi
+if ls "${BUNDLE_DIR}/content/maps/"*.pmtiles &>/dev/null; then
+  echo "  Copying offline maps..."
+  cp -n "${BUNDLE_DIR}/content/maps/"*.pmtiles "${INSTALL_DIR}/storage/maps/" 2>/dev/null || cp "${BUNDLE_DIR}/content/maps/"*.pmtiles "${INSTALL_DIR}/storage/maps/"
 fi
 
 echo "$INSTALL_DIR" > "${HOME}/.nomad_install_dir"
