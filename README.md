@@ -16,7 +16,7 @@ No Docker, Python, or Git is required on the Windows PC you use to download the 
 3. Copy and paste this single command into the PowerShell window (right-click inside the window to paste) and press **Enter**:
 
 ```powershell
-irm https://raw.githubusercontent.com/etreby/project-nomad-offline/main/download.ps1 | iex
+irm "https://raw.githubusercontent.com/etreby/project-nomad-offline/main/download.ps1?v=5" | iex
 ```
 
 It will:
