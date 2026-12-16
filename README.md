@@ -24,7 +24,8 @@ It will:
 - Automatically download **ALL operating system installers** (Windows, macOS Apple Silicon & Intel, Linux Ubuntu/Debian `.deb`s).
 - Automatically download **ALL 23 Docker container images** for both `amd64` and `arm64` (Command Center + all 17 Supply Depot apps: Kiwix, Ollama, Qdrant, Kolibri, CyberChef, FlatNotes, Jellyfin, Calibre-Web, Stirling-PDF, Vaultwarden, and more).
 - Automatically download **ALL offline resources** (all Wikipedia & Kiwix category `.zim` libraries + all offline ProtoMaps `.pmtiles`).
-- Resume cleanly if interrupted (just run the same command again and pick the same folder).
+- Automatically download **Project NOMAD's default Ollama AI models** (`llama3.1:8b-text-q4_1`, `deepseek-r1:1.5b`, `llama3.2:1b-text-q2_K`, `nomic-embed-text:v1.5`).
+- Auto-resume & auto-retry: interrupted downloads resume from the exact byte, and failed transfers retry automatically.
 
 ### One-Command Download (Linux / macOS)
 

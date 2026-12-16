@@ -44,6 +44,13 @@ $ALL_APP_IMAGES = @(
     "ghcr.io/crosstalk-solutions/project-nomad-translate:0.1.2"
 )
 
+$OLLAMA_MODELS = @(
+    "llama3.1:8b-text-q4_1",
+    "deepseek-r1:1.5b",
+    "llama3.2:1b-text-q2_K",
+    "nomic-embed-text:v1.5"
+)
+
 function Write-Banner {
     Clear-Host
     Write-Host ""
@@ -270,6 +277,33 @@ function Get-UrlsFromCollection($CollectionName) {
     }
 }
 
+function Save-OllamaModel($ModelTag, $ModelsRoot) {
+    $parts = $ModelTag -split ':', 2
+    $modelName = $parts[0]
+    $tag = if ($parts.Count -gt 1) { $parts[1] } else { "latest" }
+    $manifestUrl = "https://registry.ollama.ai/v2/library/$modelName/manifests/$tag"
+    $manifestDest = Join-Path $ModelsRoot "manifests\registry.ollama.ai\library\$modelName\$tag"
+    $manifestDir = Split-Path -Parent $manifestDest
+    if (-not (Test-Path $manifestDir)) { New-Item -ItemType Directory -Force -Path $manifestDir | Out-Null }
+
+    Write-Host "  [model] $ModelTag" -ForegroundColor Cyan
+    try {
+        $headers = @{ Accept = "application/vnd.docker.distribution.manifest.v2+json" }
+        $raw = (Invoke-WebRequest -Uri $manifestUrl -Headers $headers -UseBasicParsing).Content
+        [System.IO.File]::WriteAllText($manifestDest, $raw, [System.Text.UTF8Encoding]::new($false))
+        $json = $raw | ConvertFrom-Json
+        $digests = @($json.config.digest) + ($json.layers | ForEach-Object { $_.digest })
+        foreach ($d in ($digests | Where-Object { $_ } | Select-Object -Unique)) {
+            $blobFile = $d -replace ':', '-'
+            $blobUrl = "https://registry.ollama.ai/v2/library/$modelName/blobs/$d"
+            $blobDest = Join-Path $ModelsRoot "blobs\$blobFile"
+            Get-FileIfMissing $blobUrl $blobDest | Out-Null
+        }
+    } catch {
+        Write-Host "  [warn] Failed to download Ollama model $ModelTag : $($_.Exception.Message)" -ForegroundColor Yellow
+    }
+}
+
 Write-Banner
 $DestRoot = Select-SaveFolder
 Write-Host ""
@@ -347,11 +381,18 @@ foreach ($zu in $zimUrls) {
 }
 
 # 5. All Offline Maps (.pmtiles)
-Write-Host "`n[5/5] Downloading ALL offline ProtoMaps (.pmtiles)..." -ForegroundColor Yellow
+Write-Host "`n[5/6] Downloading ALL offline ProtoMaps (.pmtiles)..." -ForegroundColor Yellow
 $mapUrls = (Get-UrlsFromCollection "maps.json") | Where-Object { $_ -match '\.pmtiles$' } | Select-Object -Unique
 foreach ($mu in $mapUrls) {
     $fname = [System.IO.Path]::GetFileName(($mu -split '\?')[0])
     Get-FileIfMissing $mu (Join-Path $DestRoot "content\maps\$fname") | Out-Null
+}
+
+# 6. Default Ollama AI Models
+Write-Host "`n[6/6] Downloading Project NOMAD default Ollama AI models..." -ForegroundColor Yellow
+$ollamaModelsRoot = Join-Path $DestRoot "content\ollama\models"
+foreach ($m in $OLLAMA_MODELS) {
+    Save-OllamaModel $m $ollamaModelsRoot
 }
 
 Write-Host ""

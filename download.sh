@@ -35,6 +35,13 @@ ALL_APP_IMAGES=(
   "ghcr.io/crosstalk-solutions/project-nomad-translate:0.1.2"
 )
 
+OLLAMA_MODELS=(
+  "llama3.1:8b-text-q4_1"
+  "deepseek-r1:1.5b"
+  "llama3.2:1b-text-q2_K"
+  "nomic-embed-text:v1.5"
+)
+
 fetch_url() {
   local url="$1" dest="$2"
   mkdir -p "$(dirname "$dest")"
@@ -204,14 +211,48 @@ for col in wikipedia.json kiwix-categories.json; do
   done < <(printf '%s\n' "$col_txt" | grep -oE 'https?://[^"[:space:]<>\\]+\.zim' | sort -u || true)
 done
 
+save_ollama_model() {
+  local model_tag="$1" models_root="$2"
+  local model_name="${model_tag%%:*}"
+  local tag="${model_tag#*:}"
+  [[ "$tag" == "$model_tag" ]] && tag="latest"
+  local manifest_url="https://registry.ollama.ai/v2/library/${model_name}/manifests/${tag}"
+  local manifest_dest="${models_root}/manifests/registry.ollama.ai/library/${model_name}/${tag}"
+  mkdir -p "$(dirname "$manifest_dest")"
+
+  echo "  [model] ${model_tag}"
+  local raw=""
+  if command -v curl &>/dev/null; then
+    raw="$(curl -fsSL -H "Accept: application/vnd.docker.distribution.manifest.v2+json" "$manifest_url" 2>/dev/null || true)"
+  elif command -v wget &>/dev/null; then
+    raw="$(wget -qO- --header="Accept: application/vnd.docker.distribution.manifest.v2+json" "$manifest_url" 2>/dev/null || true)"
+  fi
+  if [[ -z "$raw" ]]; then
+    echo "  [warn] Failed to fetch manifest for ${model_tag}"
+    return 0
+  fi
+  printf '%s' "$raw" > "$manifest_dest"
+  while IFS= read -r d; do
+    [[ -z "$d" ]] && continue
+    local blob_file="${d/:/-}"
+    fetch_url "https://registry.ollama.ai/v2/library/${model_name}/blobs/${d}" "${models_root}/blobs/${blob_file}" || true
+  done < <(printf '%s\n' "$raw" | grep -oE 'sha256:[a-f0-9]{64}' | sort -u || true)
+}
+
 echo ""
-echo "[5/5] Downloading ALL offline ProtoMaps (.pmtiles)..."
+echo "[5/6] Downloading ALL offline ProtoMaps (.pmtiles)..."
 maps_txt="$(fetch_text "${NOMAD_RAW}/collections/maps.json")"
 while IFS= read -r mu; do
   [[ -z "$mu" ]] && continue
   fname="$(basename "${mu%%\?*}")"
   fetch_url "$mu" "${DEST_DIR}/content/maps/${fname}" || true
 done < <(printf '%s\n' "$maps_txt" | grep -oE 'https?://[^"[:space:]<>\\]+\.pmtiles' | sort -u || true)
+
+echo ""
+echo "[6/6] Downloading Project NOMAD default Ollama AI models..."
+for m in "${OLLAMA_MODELS[@]}"; do
+  save_ollama_model "$m" "${DEST_DIR}/content/ollama/models"
+done
 
 echo ""
 echo "========================================================================"

@@ -133,6 +133,11 @@ if ls "${BUNDLE_DIR}/content/maps/"*.pmtiles &>/dev/null; then
   echo "  Copying offline maps..."
   cp -n "${BUNDLE_DIR}/content/maps/"*.pmtiles "${NOMAD_DIR}/storage/maps/" 2>/dev/null || cp "${BUNDLE_DIR}/content/maps/"*.pmtiles "${NOMAD_DIR}/storage/maps/"
 fi
+if [[ -d "${BUNDLE_DIR}/content/ollama/models" ]]; then
+  echo "  Copying offline AI models..."
+  mkdir -p "${NOMAD_DIR}/storage/ollama/models"
+  cp -Rn "${BUNDLE_DIR}/content/ollama/models/"* "${NOMAD_DIR}/storage/ollama/models/" 2>/dev/null || cp -R "${BUNDLE_DIR}/content/ollama/models/"* "${NOMAD_DIR}/storage/ollama/models/"
+fi
 
 cat > "${NOMAD_DIR}/start_nomad.sh" <<EOF
 #!/bin/bash

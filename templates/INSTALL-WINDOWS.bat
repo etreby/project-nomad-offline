@@ -137,6 +137,11 @@ if exist "%BUNDLE_DIR%content\maps\*.pmtiles" (
     echo   Copying offline maps...
     xcopy /Y /D "%BUNDLE_DIR%content\maps\*.pmtiles" "%INSTALL_DIR%\storage\maps\" >nul
 )
+if exist "%BUNDLE_DIR%content\ollama\models" (
+    echo   Copying offline AI models...
+    if not exist "%INSTALL_DIR%\storage\ollama\models" mkdir "%INSTALL_DIR%\storage\ollama\models"
+    xcopy /E /I /Y /D "%BUNDLE_DIR%content\ollama\models\*" "%INSTALL_DIR%\storage\ollama\models\" >nul
+)
 
 echo %INSTALL_DIR%> "%USERPROFILE%\.nomad_install_dir"
 
