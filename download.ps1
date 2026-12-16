@@ -6,6 +6,7 @@
 #>
 
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $REPO_RAW = "https://raw.githubusercontent.com/etreby/project-nomad-offline/main"
@@ -56,9 +57,15 @@ function Write-Banner {
 
 function Select-SaveFolder {
     Write-Host "Available drives on this PC:" -ForegroundColor Yellow
-    Get-Volume | Where-Object { $_.DriveLetter -and $_.DriveType -in @('Fixed', 'Removable') } |
-        Select-Object DriveLetter, FileSystemLabel, DriveType, @{Name="FreeGB";Expression={[math]::Round($_.SizeRemaining/1GB, 1)}} |
-        Format-Table -AutoSize
+    try {
+        Get-Volume | Where-Object { $_.DriveLetter -and $_.DriveType -in @('Fixed', 'Removable') } |
+            Select-Object DriveLetter, FileSystemLabel, DriveType, @{Name="FreeGB";Expression={[math]::Round($_.SizeRemaining/1GB, 1)}} |
+            Format-Table -AutoSize
+    } catch {
+        Get-PSDrive -PSProvider FileSystem |
+            Select-Object Name, @{Name="FreeGB";Expression={[math]::Round($_.Free/1GB, 1)}} |
+            Format-Table -AutoSize
+    }
 
     $selected = $null
     try {
@@ -102,6 +109,55 @@ function Get-FileIfMissing($Url, $Dest) {
     Move-Item -Force $tmp $Dest
 }
 
+function Expand-FileFromTarGz($TarGzPath, $TargetFileName, $OutFilePath) {
+    $fs = [System.IO.File]::OpenRead($TarGzPath)
+    $gz = New-Object System.IO.Compression.GZipStream($fs, [System.IO.Compression.CompressionMode]::Decompress)
+    try {
+        $hdr = New-Object byte[] 512
+        while ($true) {
+            $read = 0
+            while ($read -lt 512) {
+                $n = $gz.Read($hdr, $read, 512 - $read)
+                if ($n -le 0) { return }
+                $read += $n
+            }
+            $name = ([System.Text.Encoding]::ASCII.GetString($hdr, 0, 100)).Trim([char]0)
+            if ([string]::IsNullOrEmpty($name)) { break }
+            $sizeOctal = ([System.Text.Encoding]::ASCII.GetString($hdr, 124, 12)).Trim([char]0, ' ')
+            $size = if ($sizeOctal) { [Convert]::ToInt64($sizeOctal, 8) } else { 0 }
+            $pad = (512 - ($size % 512)) % 512
+            $isMatch = ($name -eq $TargetFileName -or $name -like "*/$TargetFileName")
+            if ($isMatch -and $size -gt 0) {
+                $out = [System.IO.File]::Create($OutFilePath)
+                try {
+                    $buf = New-Object byte[] 65536
+                    $rem = $size
+                    while ($rem -gt 0) {
+                        $toRead = [Math]::Min($buf.Length, $rem)
+                        $n = $gz.Read($buf, 0, $toRead)
+                        if ($n -le 0) { break }
+                        $out.Write($buf, 0, $n)
+                        $rem -= $n
+                    }
+                } finally { $out.Dispose() }
+                return
+            } else {
+                $skip = $size + $pad
+                $buf = New-Object byte[] 65536
+                while ($skip -gt 0) {
+                    $toRead = [Math]::Min($buf.Length, $skip)
+                    $n = $gz.Read($buf, 0, $toRead)
+                    if ($n -le 0) { break }
+                    $skip -= $n
+                }
+            }
+        }
+    } finally {
+        $gz.Dispose()
+        $fs.Dispose()
+    }
+}
+
 function Get-CraneExe {
     $craneDir = Join-Path $env:TEMP "nomad-crane-v0.22.1"
     $craneExe = Join-Path $craneDir "crane.exe"
@@ -111,7 +167,11 @@ function Get-CraneExe {
     $tgz = Join-Path $craneDir "crane.tar.gz"
     Write-Host "Downloading portable image tool (crane.exe)..." -ForegroundColor Yellow
     Invoke-WebRequest -Uri $CRANE_URL -OutFile $tgz -UseBasicParsing
-    tar -xzf $tgz -C $craneDir crane.exe
+    if (Get-Command tar.exe -ErrorAction SilentlyContinue) {
+        tar.exe -xzf $tgz -C $craneDir crane.exe
+    } else {
+        Expand-FileFromTarGz $tgz "crane.exe" $craneExe
+    }
     if (-not (Test-Path $craneExe)) {
         throw "Failed to extract crane.exe from $tgz"
     }

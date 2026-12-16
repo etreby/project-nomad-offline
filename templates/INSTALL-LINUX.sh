@@ -147,7 +147,12 @@ docker compose -p project-nomad -f "${NOMAD_DIR}/compose.yml" up -d
 
 echo "Waiting for Project NOMAD Command Center to finish booting..."
 for i in $(seq 1 45); do
-  if curl -fsS http://localhost:8080/api/health &>/dev/null; then
+  if command -v curl &>/dev/null; then
+    curl -fsS http://localhost:8080/api/health &>/dev/null && break
+  elif command -v wget &>/dev/null; then
+    wget -qO- http://localhost:8080/api/health &>/dev/null && break
+  elif exec 3<>/dev/tcp/127.0.0.1/8080 2>/dev/null; then
+    exec 3>&-
     break
   fi
   sleep 2
