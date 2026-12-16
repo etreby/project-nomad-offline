@@ -70,11 +70,11 @@ function Select-SaveFolder {
     try {
         Get-Volume | Where-Object { $_.DriveLetter -and $_.DriveType -in @('Fixed', 'Removable') } |
             Select-Object DriveLetter, FileSystemLabel, DriveType, @{Name="FreeGB";Expression={[math]::Round($_.SizeRemaining/1GB, 1)}} |
-            Format-Table -AutoSize
+            Format-Table -AutoSize | Out-Host
     } catch {
         Get-PSDrive -PSProvider FileSystem |
             Select-Object Name, @{Name="FreeGB";Expression={[math]::Round($_.Free/1GB, 1)}} |
-            Format-Table -AutoSize
+            Format-Table -AutoSize | Out-Host
     }
 
     $selected = $null
@@ -109,7 +109,7 @@ function Select-SaveFolder {
 function Get-FileIfMissing($Url, $Dest, $MaxRetries = 5) {
     $parent = Split-Path -Parent $Dest
     if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
-    if ((Test-Path $Dest) -and ((Get-Item $Dest).Length -gt 0)) {
+    if ((Test-Path -LiteralPath $Dest) -and ((Get-Item -LiteralPath $Dest).Length -gt 0)) {
         Write-Host "  [skip] $(Split-Path -Leaf $Dest) already exists" -ForegroundColor DarkGray
         return $true
     }
