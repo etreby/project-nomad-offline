@@ -99,24 +99,67 @@ function Select-SaveFolder {
     return $selected
 }
 
-function Get-FileIfMissing($Url, $Dest) {
+function Get-FileIfMissing($Url, $Dest, $MaxRetries = 5) {
     $parent = Split-Path -Parent $Dest
     if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
     if ((Test-Path $Dest) -and ((Get-Item $Dest).Length -gt 0)) {
         Write-Host "  [skip] $(Split-Path -Leaf $Dest) already exists" -ForegroundColor DarkGray
         return $true
     }
-    Write-Host "  [download] $(Split-Path -Leaf $Dest)" -ForegroundColor Gray
+
     $tmp = "$Dest.part"
-    try {
-        Invoke-WebRequest -Uri $Url -OutFile $tmp -UseBasicParsing
-        Move-Item -Force $tmp $Dest
-        return $true
-    } catch {
-        Write-Host "  [warn] Failed to download $Url : $($_.Exception.Message)" -ForegroundColor Yellow
-        if (Test-Path $tmp) { Remove-Item -Force $tmp }
-        return $false
+    for ($attempt = 1; $attempt -le $MaxRetries; $attempt++) {
+        try {
+            $existingBytes = 0
+            if (Test-Path $tmp) { $existingBytes = (Get-Item $tmp).Length }
+
+            if ($attempt -eq 1 -and $existingBytes -eq 0) {
+                Write-Host "  [download] $(Split-Path -Leaf $Dest)" -ForegroundColor Gray
+            } elseif ($existingBytes -gt 0) {
+                Write-Host "  [resume from $([math]::Round($existingBytes/1MB,1)) MB] $(Split-Path -Leaf $Dest) (try $attempt/$MaxRetries)" -ForegroundColor Cyan
+            } else {
+                Write-Host "  [retry $attempt/$MaxRetries] $(Split-Path -Leaf $Dest)" -ForegroundColor Yellow
+            }
+
+            $req = [System.Net.HttpWebRequest]::Create($Url)
+            $req.UserAgent = "Project-NOMAD-Offline-Downloader/1.0"
+            $req.Timeout = 30000
+            $req.ReadWriteTimeout = 60000
+            $req.AllowAutoRedirect = $true
+            if ($existingBytes -gt 0) { $req.AddRange([long]$existingBytes) }
+
+            $resp = $req.GetResponse()
+            try {
+                $isResume = ($resp.StatusCode -eq [System.Net.HttpStatusCode]::PartialContent)
+                $mode = if ($isResume) { [System.IO.FileMode]::Append } else { [System.IO.FileMode]::Create }
+                $inStream = $resp.GetResponseStream()
+                $outStream = New-Object System.IO.FileStream($tmp, $mode, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+                try {
+                    $buf = New-Object byte[] 1048576
+                    while (($read = $inStream.Read($buf, 0, $buf.Length)) -gt 0) {
+                        $outStream.Write($buf, 0, $read)
+                    }
+                } finally {
+                    $outStream.Dispose()
+                    $inStream.Dispose()
+                }
+            } finally {
+                $resp.Dispose()
+            }
+
+            Move-Item -Force $tmp $Dest
+            return $true
+        } catch {
+            $waitSec = [Math]::Min(60, 3 * [Math]::Pow(2, $attempt - 1))
+            Write-Host "  [warn] Attempt $attempt/$MaxRetries failed for $(Split-Path -Leaf $Dest): $($_.Exception.Message)" -ForegroundColor Yellow
+            if ($attempt -lt $MaxRetries) {
+                Write-Host "         Waiting ${waitSec}s before retrying..." -ForegroundColor DarkYellow
+                Start-Sleep -Seconds $waitSec
+            }
+        }
     }
+    Write-Host "  [error] Gave up on $Url after $MaxRetries attempts (partial file kept for next run)." -ForegroundColor Red
+    return $false
 }
 
 function Expand-FileFromTarGz($TarGzPath, $TargetFileName, $OutFilePath) {
@@ -188,23 +231,31 @@ function Get-CraneExe {
     return $craneExe
 }
 
-function Save-DockerImage($CraneExe, $Image, $Arch, $DestTar) {
+function Save-DockerImage($CraneExe, $Image, $Arch, $DestTar, $MaxRetries = 3) {
     $parent = Split-Path -Parent $DestTar
     if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
     if ((Test-Path $DestTar) -and ((Get-Item $DestTar).Length -gt 0)) {
         Write-Host "  [skip] $(Split-Path -Leaf $DestTar) already exists" -ForegroundColor DarkGray
         return $true
     }
-    Write-Host "  [pull $Arch] $Image" -ForegroundColor Cyan
     $tmp = "$DestTar.part"
-    & $CraneExe pull --platform "linux/$Arch" $Image $tmp
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "  [warn] Could not pull $Image ($Arch)" -ForegroundColor Yellow
+    for ($attempt = 1; $attempt -le $MaxRetries; $attempt++) {
+        Write-Host "  [pull $Arch] $Image (try $attempt/$MaxRetries)" -ForegroundColor Cyan
         if (Test-Path $tmp) { Remove-Item -Force $tmp }
-        return $false
+        & $CraneExe pull --platform "linux/$Arch" $Image $tmp
+        if ($LASTEXITCODE -eq 0 -and (Test-Path $tmp) -and ((Get-Item $tmp).Length -gt 0)) {
+            Move-Item -Force $tmp $DestTar
+            return $true
+        }
+        if (Test-Path $tmp) { Remove-Item -Force $tmp }
+        if ($attempt -lt $MaxRetries) {
+            $waitSec = 5 * $attempt
+            Write-Host "  [warn] Pull failed; retrying in ${waitSec}s..." -ForegroundColor Yellow
+            Start-Sleep -Seconds $waitSec
+        }
     }
-    Move-Item -Force $tmp $DestTar
-    return $true
+    Write-Host "  [warn] Could not pull $Image ($Arch) after $MaxRetries attempts" -ForegroundColor Yellow
+    return $false
 }
 
 function Get-UrlsFromCollection($CollectionName) {

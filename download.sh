@@ -45,15 +45,13 @@ fetch_url() {
   echo "  [download] $(basename "$dest")"
   local tmp="${dest}.part"
   if command -v curl &>/dev/null; then
-    if ! curl -fsSL "$url" -o "$tmp"; then
-      echo "  [warn] Failed to download $url" >&2
-      rm -f "$tmp"
+    if ! curl -fSL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 30 -C - "$url" -o "$tmp"; then
+      echo "  [warn] Failed to download $url (partial file kept for next run)" >&2
       return 1
     fi
   elif command -v wget &>/dev/null; then
-    if ! wget -qO "$tmp" "$url"; then
-      echo "  [warn] Failed to download $url" >&2
-      rm -f "$tmp"
+    if ! wget -c --tries=5 --waitretry=5 --timeout=30 -qO "$tmp" "$url"; then
+      echo "  [warn] Failed to download $url (partial file kept for next run)" >&2
       return 1
     fi
   else
@@ -109,14 +107,22 @@ save_image() {
     echo "  [skip] $(basename "$dest") already exists"
     return 0
   fi
-  echo "  [pull $arch] $image"
   local tmp="${dest}.part"
-  if "$crane_bin" pull --platform "linux/${arch}" "$image" "$tmp"; then
-    mv "$tmp" "$dest"
-  else
-    echo "  [warn] Failed to pull $image ($arch)"
+  local attempt
+  for attempt in 1 2 3; do
+    echo "  [pull $arch] $image (try ${attempt}/3)"
     rm -f "$tmp"
-  fi
+    if "$crane_bin" pull --platform "linux/${arch}" "$image" "$tmp" && [[ -s "$tmp" ]]; then
+      mv "$tmp" "$dest"
+      return 0
+    fi
+    rm -f "$tmp"
+    if [[ "$attempt" -lt 3 ]]; then
+      echo "  [warn] Pull failed; retrying in $((attempt * 5))s..."
+      sleep $((attempt * 5))
+    fi
+  done
+  echo "  [warn] Failed to pull $image ($arch) after 3 attempts"
 }
 
 echo ""
